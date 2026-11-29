@@ -715,34 +715,69 @@ void main(){
     float ang=atan(p.y,p.x);
     float rel=atan(sin(ang-uP1.x),cos(ang-uP1.x));
     float hs=uP1.y;
-    float lead=mix(-hs,hs,smoothstep(0.0,0.35,uT));
-    float inArc=step(-hs,rel)*step(rel,lead);
-    float bh=clamp((lead-rel)/(2.0*hs),0.0,1.0);
-    float inner=mix(uP1.z,0.80,pow(bh,1.25));
-    float band=smoothstep(inner,inner+0.10,d)*(1.0-smoothstep(0.965,1.0,d));
-    float head=1.0-smoothstep(0.05,0.16,bh);
-    float wisp=vnoise(vec2(rel*4.0+uTime*0.6,d*9.0));
-    float tailFade=1.0-smoothstep(0.7,1.0,bh);
-    float body=band*tailFade*mix(1.0,smoothstep(0.25,0.75,wisp),smoothstep(0.55,0.85,bh));
-    float tex=0.35;
-    if(uP1.w<0.5){tex=smoothstep(0.35,0.8,vnoise(vec2(rel*3.0,d*16.0-uTime*6.0)));}
-    else if(uP1.w<1.5){float n=fbm(p*5.0+vec2(uTime*0.4,0.0));tex=1.0-smoothstep(0.0,0.06,abs(n-0.5));}
-    else if(uP1.w<2.5){
-      vec2 hq=p*8.0;vec2 hr=vec2(1.0,1.7320508);
-      vec2 ha=mod(hq,hr)-hr*0.5;vec2 hb=mod(hq-hr*0.5,hr)-hr*0.5;
-      vec2 gv=dot(ha,ha)<dot(hb,hb)?ha:hb;
-      float hn=max(abs(gv.x)*0.8660254+abs(gv.y)*0.5,abs(gv.y));
-      tex=smoothstep(0.36,0.46,hn);
+    if(uKind<0.5){
+      /* 旧版：实心扇形（v0.5.0 原样，保留兼容） */
+      float lead=mix(-hs,hs,smoothstep(0.0,0.35,uT));
+      float inArc=step(-hs,rel)*step(rel,lead);
+      float bh=clamp((lead-rel)/(2.0*hs),0.0,1.0);
+      float inner=mix(uP1.z,0.80,pow(bh,1.25));
+      float band=smoothstep(inner,inner+0.10,d)*(1.0-smoothstep(0.965,1.0,d));
+      float head=1.0-smoothstep(0.05,0.16,bh);
+      float wisp=vnoise(vec2(rel*4.0+uTime*0.6,d*9.0));
+      float tailFade=1.0-smoothstep(0.7,1.0,bh);
+      float body=band*tailFade*mix(1.0,smoothstep(0.25,0.75,wisp),smoothstep(0.55,0.85,bh));
+      float tex=0.35;
+      if(uP1.w<0.5){tex=smoothstep(0.35,0.8,vnoise(vec2(rel*3.0,d*16.0-uTime*6.0)));}
+      else if(uP1.w<1.5){float n=fbm(p*5.0+vec2(uTime*0.4,0.0));tex=1.0-smoothstep(0.0,0.06,abs(n-0.5));}
+      else if(uP1.w<2.5){
+        vec2 hq=p*8.0;vec2 hr=vec2(1.0,1.7320508);
+        vec2 ha=mod(hq,hr)-hr*0.5;vec2 hb2=mod(hq-hr*0.5,hr)-hr*0.5;
+        vec2 gv=dot(ha,ha)<dot(hb2,hb2)?ha:hb2;
+        float hn=max(abs(gv.x)*0.8660254+abs(gv.y)*0.5,abs(gv.y));
+        tex=smoothstep(0.36,0.46,hn);
+      }
+      float rim=smoothstep(0.86,0.97,d)*(1.0-smoothstep(0.97,1.0,d));
+      float halo=(1.0-smoothstep(1.0,1.38,d))*smoothstep(0.7,1.0,d);
+      float fade=1.0-smoothstep(0.7,1.0,uT);
+      vec3 cBody=mix(uCol,uCol2,smoothstep(0.25,0.9,bh));
+      col=mix(cBody,vec3(1.0),head*0.9);
+      col=mix(col,vec3(1.0),tex*0.35*(1.0-bh*0.5)+rim*0.5*(1.0-bh*0.6));
+      col=mix(col,uCol2,(1.0-smoothstep(inner,inner+0.25,d))*0.35*(1.0-head));
+      col=mix(col,uCol,halo*0.5);
+      a=(body*(0.75+0.35*(1.0-bh))+head*band*0.6+band*rim*0.6*(1.0-bh)+halo*0.45*tailFade)*inArc*fade;
+    }else if(uKind<4.5){
+      /* 斩击带：p3 半径位置 / p4 刃宽(占半径比) / uKind 1前缘 2身体 3尾烟 4残留
+         规则：前缘后方最宽、尾部收成尖；外缘锐内缘软；切割线就是这条形状的亮外缘；
+              扫完 1-2 帧后从尾部往头部收，而不是整体均匀淡出 */
+      float base=uP1.z;
+      float wid=uP1.w;
+      float sw=uKind<1.5?0.28:(uKind<2.5?0.32:0.40);
+      float al=uKind<1.5?0.80:(uKind<2.5?0.90:0.28);
+      float lead,tailCut,life;
+      if(uKind>3.5){
+        lead=hs;tailCut=-hs;al=0.22;
+        life=1.0-smoothstep(0.35,1.0,uT);
+      }else{
+        lead=mix(-hs,hs,smoothstep(0.0,sw,uT));
+        tailCut=mix(-hs,hs,smoothstep(sw*0.8,1.0,uT));
+        life=1.0;
+      }
+      float inArc=step(tailCut,rel)*step(rel,lead);
+      if(uKind>3.5)inArc*=smoothstep(-hs,-hs+0.30,rel)*(1.0-smoothstep(hs-0.30,hs,rel));
+      float span=max(lead-tailCut,1e-4);
+      float bh=clamp((lead-rel)/span,0.0,1.0);
+      float w=wid*mix(1.0,0.05,pow(bh,0.72))*smoothstep(0.0,0.20,bh);
+      float rr=(d-base)/max(w,1e-4);
+      float softIn=smoothstep(-1.35,-0.92,rr);
+      float hardOut=1.0-smoothstep(0.84,1.0,rr);
+      float body=min(softIn,hardOut);
+      float cutLine=exp(-pow((rr-0.88)/0.11,2.0));
+      float wisp=vnoise(vec2(rel*9.0,d*24.0-uTime*9.0));
+      vec3 c=mix(uCol,uCol2,pow(bh,0.70));
+      c=mix(c,vec3(1.0),cutLine*0.70);
+      col=c;
+      a=(body*mix(0.92,0.10,pow(bh,0.60))*(0.78+0.22*wisp)+cutLine*0.70)*inArc*life*al;
     }
-    float rim=smoothstep(0.86,0.97,d)*(1.0-smoothstep(0.97,1.0,d));
-    float halo=(1.0-smoothstep(1.0,1.38,d))*smoothstep(0.7,1.0,d);
-    float fade=1.0-smoothstep(0.7,1.0,uT);
-    vec3 cBody=mix(uCol,uCol2,smoothstep(0.25,0.9,bh));
-    col=mix(cBody,vec3(1.0),head*0.9);
-    col=mix(col,vec3(1.0),tex*0.35*(1.0-bh*0.5)+rim*0.5*(1.0-bh*0.6));
-    col=mix(col,uCol2,(1.0-smoothstep(inner,inner+0.25,d))*0.35*(1.0-head));
-    col=mix(col,uCol,halo*0.5);
-    a=(body*(0.75+0.35*(1.0-bh))+head*band*0.6+band*rim*0.6*(1.0-bh)+halo*0.45*tailFade)*inArc*fade;
   }else{
     // mode 9：图集实体（不透光石块），法线混合，颜色取图集本身；不随时间淡出、不吃元素色
     float sh9=floor(uShape+0.5);
@@ -801,6 +836,13 @@ function slashW(x,y,ang,r,o){
   // 等距投影下世界方向 (cos a,sin a) 投到屏幕是 ((cos a-sin a)*32,(cos a+sin a)*16)，
   // 直接用 ang+π/4 只在 45° 对角线成立，其余方向偏差约 18.4°。
   const sx=(Math.cos(ang)-Math.sin(ang))*32,sy=(Math.cos(ang)+Math.sin(ang))*16;
+  if((o.kind||0)>0.5){
+    // K：quad 画布放大，弧带（base+宽）才不会被平面边缘切平
+    const K=1.45;
+    return quad(8,{x,y,life:o.life||.26,col:o.col||'#9fdcff',col2:o.col2||o.col||'#0a2b47',
+      kind:o.kind,p1:Math.atan2(sy,sx),p2:o.half===undefined?1.24:o.half,
+      p3:(o.inner===undefined?.84:o.inner)/K,p4:(o.width===undefined?.13:o.width)/K,r0:r*K});
+  }
   return quad(8,{x,y,life:o.life||.3,col:o.col||'#ffb454',col2:o.col2||o.col||'#ffb454',
     p1:Math.atan2(sy,sx),p2:o.half===undefined?1.5:o.half,p3:o.inner===undefined?.3:o.inner,p4:o.tex||0,r0:r});}
 
@@ -1108,20 +1150,47 @@ FX.slash=function(x,y,ang,r,style,o){
   const st=typeof style==='string'?(SLASH_STYLES[style]||SLASH_STYLES.sword):(style||SLASH_STYLES.sword);
   const col=o.col||st.col,col2=o.col2||st.col2,tex=o.tex===undefined?(st.tex||0):o.tex;
   const half=o.half===undefined?1.5:o.half;
-  const q=slashW(x,y,ang,r,{life:o.life||.3,col,col2,tex,half,inner:o.inner});
+  const q=slashW(x,y,ang,r,{life:o.life||.3,col,col2,tex,half,inner:o.inner,
+    kind:o.kind,width:o.width});
   const n=nq(o.sparks===undefined?12:o.sparks);
+  const kind=o.kind||0;
   for(let i=0;i<n;i++){
-    const k=R(),a=ang-half+k*2*half,rr=r*(.9+R()*.15);
+    const k=R();
+    // 有向刀轨：火花沿挥砍方向甩、只带小角度散开（360° 均布＝子弹感）
+    const a=kind>0.5?ang+(R()-.5)*(o.spread===undefined?.9:o.spread):ang-half+k*2*half;
+    const rr=r*(.9+R()*.15);
+    const hero=kind>0.5&&R()<.25;
+    const spd=kind>0.5?(.8+R()*(hero?2.6:1.3)):(.6+R());
     spawn(pools.add,{x:x+Math.cos(a)*rr,y:y+Math.sin(a)*rr,z0:8+R()*8,
-      vx:Math.cos(a)*(.6+R()),vy:Math.sin(a)*(.6+R()),vz:10+R()*18,grav:60,drag:1.6,
-      birth:FX.time+k*.1,life:.22+R()*.16,size:2.5+R()*2.5,shape:1,
-      col:rgb(R()<.6?(st.spark||col):col),spin:(R()-.5)*6});
+      vx:Math.cos(a)*spd,vy:Math.sin(a)*spd,vz:10+R()*18,grav:60,drag:1.6,
+      birth:FX.time+k*.05,life:(hero?.34:.18)+R()*.16,size:(hero?4.5:2.5)+R()*2.5,
+      shape:hero?2:1,col:rgb(R()<.6?(st.spark||col):col),spin:(R()-.5)*6});
   }
   return q;
 };
+/* 近战武器统一出手特效：
+   剑/矛·横扫(sweep)与终结(finisher) → 弧月刀光四层（前缘/身体/尾烟/残留）
+   突刺类(thrust/rapid/charge/dash) → 沿刺出方向的一条拉长亮痕，不做弧 */
+FX.meleeSlash=function(kind,x,y,ang,rad){
+  if(kind==='sweep'||kind==='finisher'){
+    const big=kind==='finisher',half=big?1.20:1.15;
+    FX.slash(x,y,ang,rad,null,{kind:3,col:'#3f8fc4',col2:'#08243c',half:half*1.10,inner:.86,width:.200,life:big?.46:.40,sparks:4});
+    FX.slash(x,y,ang,rad,null,{kind:2,col:'#4fc0ff',col2:'#0d3b5e',half:half,inner:.90,width:big?.140:.120,life:.26,sparks:big?14:10});
+    FX.slash(x,y,ang,rad,null,{kind:1,col:'#ffffff',col2:'#d8f0ff',half:half*.95,inner:.94,width:big?.045:.038,life:.16,sparks:0});
+    FX.slash(x,y,ang,rad,null,{kind:4,col:'#4d92c4',col2:'#08243c',half:half,inner:.90,width:.085,life:big?.55:.45,sparks:0});
+    flashW(x+Math.cos(ang)*rad*.92,y+Math.sin(ang)*rad*.92,{col:'#dff2ff',size:big?22:15,life:.13});
+  }else{
+    // 突刺类：沿刺出方向的一串亮点＋尖端闪，不做弧（避免和气刃/矛尖拖尾打架）
+    const L=rad*(kind==='charge'?1.15:1.0);
+    for(let i=1;i<=4;i++){
+      const t=i/4*L;
+      flashW(x+Math.cos(ang)*t,y+Math.sin(ang)*t,{col:'#dff2ff',size:5+i*1.5,life:.10+i*.02});
+    }
+    flashW(x+Math.cos(ang)*L,y+Math.sin(ang)*L,{col:'#ffffff',size:13,life:.11});
+  }
+};
 FX.sword=function(x,y,ang,rad){
-  FX.slash(x,y,ang,rad,'sword');
-  flashW(x+Math.cos(ang)*rad*.92,y+Math.sin(ang)*rad*.92,{col:SWORD2,size:15,life:.13});
+  FX.meleeSlash('sweep',x,y,ang,rad);
 };
 FX.swordHit=function(x,y,ang,crit,node){
   const col=node?WOOD:(crit?FIRE2:SWORD2);
