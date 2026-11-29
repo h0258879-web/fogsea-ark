@@ -102,6 +102,7 @@ function makeEnv(opts = {}) {
   const rng = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   const FXStub = { on: false, calls: [], clear: noop, frame: noop, cast: noop, spell: noop,
     detonate: noop, reaction: noop, storm: noop, becomeMage: noop, sword: noop, swordHit: noop,
+    meleeSlash: noop,
     waveShot: noop, slash: noop, activeCount: () => 0 };
   const sandbox = {
     console, document, localStorage, FX: FXStub,
