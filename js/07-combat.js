@@ -432,6 +432,10 @@ function updateMelee(dt){
   if(m){
     m.t-=dt;
     const cfg=TUNE.spear.moves[m.kind],el=cfg.dur-m.t;
+    if(!m.fxD&&el>=cfg.windup){                 // 命中窗口开启的那一帧出刀/矛特效
+      m.fxD=true;
+      FX.meleeSlash(m.kind,P.x,P.y,m.ang,P.range*(m.reachMul||1));
+    }
     if(el>=cfg.windup&&el<=cfg.windup+cfg.active)meleeHitScan(m);
     if(m.t<=0)MELEE.move=null;
   }
